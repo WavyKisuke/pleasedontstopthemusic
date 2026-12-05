@@ -6,7 +6,7 @@ include $(THEOS)/makefiles/common.mk
 # library.mk merges the arm64 and arm64e slices and performs Theos/ldid signing.
 LIBRARY_NAME = PleaseDontStopTheMusic
 
-PleaseDontStopTheMusic_FILES = ../Tweak.x
+PleaseDontStopTheMusic_FILES = Tweak.x
 PleaseDontStopTheMusic_CFLAGS = -fobjc-arc
 PleaseDontStopTheMusic_FRAMEWORKS = Foundation CoreFoundation AVFoundation
 PleaseDontStopTheMusic_LDFLAGS = -Wl,-segalign,4000
