@@ -2,6 +2,8 @@ name: Build
 
 on:
   push:
+    branches:
+      - 'fix/livecontainer-dylib-signature'
     tags:
       - 'v*'
   workflow_dispatch:
@@ -47,14 +49,56 @@ jobs:
         env:
           MAKE: make
 
+      - name: Prepare unsigned LiveContainer dylib
+        shell: bash
+        run: |
+          set -euo pipefail
+          DYLIB="jailed/PleaseDontStopTheMusic.dylib"
+          test -s "$DYLIB"
+
+          echo "=== Architecture ==="
+          lipo -info "$DYLIB"
+          ARCHS="$(lipo -archs "$DYLIB")"
+          if [ "$ARCHS" != "arm64" ]; then
+            echo "::error::Expected arm64 only, got: $ARCHS"
+            exit 1
+          fi
+          lipo "$DYLIB" -verify_arch arm64
+
+          # Do not ad-hoc sign this file in CI. iOS requires the signing
+          # identity trusted by LiveContainer; LiveContainer's own signer
+          # must apply that identity on-device before dlopen.
+          echo "=== Remove build-time Theos signature ==="
+          ldid -r "$DYLIB"
+
+          if otool -l "$DYLIB" | grep -q "LC_CODE_SIGNATURE"; then
+            echo "::error::Expected an unsigned dylib for LiveContainer's signer"
+            exit 1
+          fi
+
+          echo "=== Substrate-free checks ==="
+          if otool -L "$DYLIB" | grep -Ei 'CydiaSubstrate|MobileSubstrate|substrate'; then
+            echo "::error::Substrate dependency detected"
+            exit 1
+          fi
+          if nm -u "$DYLIB" | grep -E 'MSHookMessageEx|MSHookFunction'; then
+            echo "::error::Substrate hook symbol detected"
+            exit 1
+          fi
+
+          file "$DYLIB"
+          shasum -a 256 "$DYLIB"
+
       - name: Collect artifacts
         run: |
           mkdir -p artifacts
-          cp rootless/packages/*.deb   artifacts/ 2>/dev/null || true
-          cp rootful/packages/*.deb    artifacts/ 2>/dev/null || true
-          cp roothide/packages/*.deb   artifacts/ 2>/dev/null || true
-          cp jailed/PleaseDontStopTheMusic.dylib artifacts/PleaseDontStopTheMusic_jailed.dylib 2>/dev/null || true
-          echo "=== artifacts ==="; ls -la artifacts/
+          cp rootless/packages/*.deb artifacts/ 2>/dev/null || true
+          cp rootful/packages/*.deb artifacts/ 2>/dev/null || true
+          cp roothide/packages/*.deb artifacts/ 2>/dev/null || true
+          cp jailed/PleaseDontStopTheMusic.dylib artifacts/PleaseDontStopTheMusic_LiveContainer.dylib
+          cp jailed/PleaseDontStopTheMusic.dylib artifacts/PleaseDontStopTheMusic_jailed.dylib
+          echo "=== artifacts ==="
+          ls -la artifacts/
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
