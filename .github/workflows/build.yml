@@ -49,33 +49,32 @@ jobs:
         env:
           MAKE: make
 
-      - name: Validate signed LiveContainer dylib
+      - name: Prepare LiveContainer dylib for on-device signing
         shell: bash
         run: |
           set -euo pipefail
-          echo "Checking the arm64-only LiveContainer payload"
           DYLIB="jailed/PleaseDontStopTheMusic.dylib"
           test -s "$DYLIB"
 
-          echo "=== Architecture slices ==="
+          echo "=== Architecture ==="
           lipo -info "$DYLIB"
           ARCHS="$(lipo -archs "$DYLIB")"
           if [ "$ARCHS" != "arm64" ]; then
-            echo "::error::Expected a thin arm64 dylib for LiveContainer, got: $ARCHS"
+            echo "::error::Expected arm64 only, got: $ARCHS"
             exit 1
           fi
           lipo "$DYLIB" -verify_arch arm64
 
-          echo "=== Apply an Apple ad-hoc signature to the final arm64 payload ==="
-          codesign --force --sign - --timestamp=none "$DYLIB"
+          # LiveContainer patches the dylib's LC_RPATH when importing it, then
+          # signs it with the user's own PKCS#12 identity. Do not pre-sign it
+          # with macOS codesign or an ldid pseudo-signature.
+          echo "=== Remove build-time pseudo-signature; LiveContainer signs on device ==="
+          ldid -r "$DYLIB"
 
-          echo "=== Embedded code signature ==="
-          if ! otool -l "$DYLIB" | grep -q "LC_CODE_SIGNATURE"; then
-            echo "::error::The jailed dylib has no LC_CODE_SIGNATURE. Theos signing did not run for the arm64 slice."
+          if otool -l "$DYLIB" | grep -q "LC_CODE_SIGNATURE"; then
+            echo "::error::The payload still contains a code-signature load command after ldid -r"
             exit 1
           fi
-          codesign --verify --strict --verbose=2 "$DYLIB"
-          codesign -d --verbose=4 "$DYLIB" 2>&1 || true
 
           echo "=== Substrate-free checks ==="
           if otool -L "$DYLIB" | grep -Ei 'CydiaSubstrate|MobileSubstrate|substrate'; then
