@@ -47,22 +47,27 @@ jobs:
         env:
           MAKE: make
 
-      # LiveContainer signs imported tweaks with its own app certificate.
-      # Ship this dylib without Theos/ldid's embedded signature so LiveContainer
-      # can sign the exact binary it will load.
-      - name: Prepare unsigned LiveContainer tweak
+      - name: Validate unsigned LiveContainer dylib
         shell: bash
         run: |
           set -euo pipefail
           DYLIB="jailed/PleaseDontStopTheMusic.dylib"
           test -s "$DYLIB"
-          lipo -verify_arch arm64 "$DYLIB"
 
-          # Remove any ad-hoc/Theos signature. If removal fails but a signature
-          # remains, fail the build rather than publishing a known-bad dylib.
-          codesign --remove-signature "$DYLIB" 2>/dev/null || true
+          ARCHS="$(lipo -archs "$DYLIB")"
+          if [ "$ARCHS" != "arm64" ]; then
+            echo "::error::Expected a thin arm64 dylib for LiveContainer, got: $ARCHS"
+            exit 1
+          fi
+
+          # Theos is configured not to sign this target. Reject any residual
+          # signature command/blob so LiveContainer can sign it itself.
+          if otool -l "$DYLIB" | grep -q "LC_CODE_SIGNATURE"; then
+            echo "::error::Unexpected LC_CODE_SIGNATURE in LiveContainer dylib."
+            exit 1
+          fi
           if codesign -dv "$DYLIB" >/dev/null 2>&1; then
-            echo "::error::The LiveContainer dylib still contains a code signature."
+            echo "::error::The LiveContainer dylib is already signed."
             exit 1
           fi
 
