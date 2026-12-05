@@ -49,7 +49,7 @@ jobs:
         env:
           MAKE: make
 
-      - name: Validate LiveContainer dylib signature
+      - name: Prepare unsigned LiveContainer dylib
         shell: bash
         run: |
           set -euo pipefail
@@ -65,17 +65,14 @@ jobs:
           fi
           lipo "$DYLIB" -verify_arch arm64
 
-          # Replace Theos/ldid's pseudo-signature with a native Apple
-          # ad-hoc CodeDirectory. ldid's LC_CODE_SIGNATURE is not accepted
-          # by Apple's codesign verifier and can still be reported as unsigned.
-          echo "=== Apply native Apple ad-hoc signature ==="
-          codesign --force --sign - --timestamp=none "$DYLIB"
+          # Do not ad-hoc sign this file in CI. iOS requires the signing
+          # identity trusted by LiveContainer; LiveContainer's own signer
+          # must apply that identity on-device before dlopen.
+          echo "=== Remove build-time Theos signature ==="
+          ldid -r "$DYLIB"
 
-          echo "=== Verify Apple code signature ==="
-          codesign --verify --strict --verbose=2 "$DYLIB"
-          codesign -d --verbose=4 "$DYLIB" 2>&1 || true
-          if ! otool -l "$DYLIB" | grep -q "LC_CODE_SIGNATURE"; then
-            echo "::error::Apple codesign did not embed LC_CODE_SIGNATURE"
+          if otool -l "$DYLIB" | grep -q "LC_CODE_SIGNATURE"; then
+            echo "::error::Expected an unsigned dylib for LiveContainer's signer"
             exit 1
           fi
 
