@@ -6,6 +6,9 @@ include $(THEOS)/makefiles/common.mk
 # library.mk merges the arm64 and arm64e slices and performs Theos/ldid signing.
 LIBRARY_NAME = PleaseDontStopTheMusic
 
+# LiveContainer loads the 64-bit iOS app slice.
+PleaseDontStopTheMusic_ARCHS = arm64
+
 PleaseDontStopTheMusic_FILES = Tweak.x
 PleaseDontStopTheMusic_CFLAGS = -fobjc-arc
 PleaseDontStopTheMusic_FRAMEWORKS = Foundation CoreFoundation AVFoundation

@@ -66,12 +66,15 @@ jobs:
           fi
           lipo "$DYLIB" -verify_arch arm64
 
+          echo "=== Apply an Apple ad-hoc signature to the final arm64 payload ==="
+          codesign --force --sign - --timestamp=none "$DYLIB"
+
           echo "=== Embedded code signature ==="
           if ! otool -l "$DYLIB" | grep -q "LC_CODE_SIGNATURE"; then
             echo "::error::The jailed dylib has no LC_CODE_SIGNATURE. Theos signing did not run for the arm64 slice."
             exit 1
           fi
-          codesign --verify --verbose=2 "$DYLIB"
+          codesign --verify --strict --verbose=2 "$DYLIB"
           codesign -d --verbose=4 "$DYLIB" 2>&1 || true
 
           echo "=== Substrate-free checks ==="
