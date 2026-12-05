@@ -47,14 +47,38 @@ jobs:
         env:
           MAKE: make
 
+      # LiveContainer signs imported tweaks with its own app certificate.
+      # Ship this dylib without Theos/ldid's embedded signature so LiveContainer
+      # can sign the exact binary it will load.
+      - name: Prepare unsigned LiveContainer tweak
+        shell: bash
+        run: |
+          set -euo pipefail
+          DYLIB="jailed/PleaseDontStopTheMusic.dylib"
+          test -s "$DYLIB"
+          lipo -verify_arch arm64 "$DYLIB"
+
+          # Remove any ad-hoc/Theos signature. If removal fails but a signature
+          # remains, fail the build rather than publishing a known-bad dylib.
+          codesign --remove-signature "$DYLIB" 2>/dev/null || true
+          if codesign -dv "$DYLIB" >/dev/null 2>&1; then
+            echo "::error::The LiveContainer dylib still contains a code signature."
+            exit 1
+          fi
+
+          file "$DYLIB"
+          shasum -a 256 "$DYLIB"
+
       - name: Collect artifacts
         run: |
           mkdir -p artifacts
-          cp rootless/packages/*.deb   artifacts/ 2>/dev/null || true
-          cp rootful/packages/*.deb    artifacts/ 2>/dev/null || true
-          cp roothide/packages/*.deb   artifacts/ 2>/dev/null || true
-          cp jailed/PleaseDontStopTheMusic.dylib artifacts/PleaseDontStopTheMusic_jailed.dylib 2>/dev/null || true
-          echo "=== artifacts ==="; ls -la artifacts/
+          cp rootless/packages/*.deb artifacts/ 2>/dev/null || true
+          cp rootful/packages/*.deb artifacts/ 2>/dev/null || true
+          cp roothide/packages/*.deb artifacts/ 2>/dev/null || true
+          cp jailed/PleaseDontStopTheMusic.dylib artifacts/PleaseDontStopTheMusic_LiveContainer.dylib
+          cp jailed/PleaseDontStopTheMusic.dylib artifacts/PleaseDontStopTheMusic_jailed.dylib
+          echo "=== artifacts ==="
+          ls -la artifacts/
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
