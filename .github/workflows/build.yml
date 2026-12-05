@@ -58,11 +58,16 @@ jobs:
 
           echo "=== Architecture slices ==="
           lipo -info "$DYLIB"
-          lipo "$DYLIB" -verify_arch arm64 arm64e
+          ARCHS="$(lipo -archs "$DYLIB")"
+          if [ "$ARCHS" != "arm64" ]; then
+            echo "::error::Expected a thin arm64 dylib for LiveContainer, got: $ARCHS"
+            exit 1
+          fi
+          lipo "$DYLIB" -verify_arch arm64
 
           echo "=== Embedded code signature ==="
           if ! otool -l "$DYLIB" | grep -q "LC_CODE_SIGNATURE"; then
-            echo "::error::The jailed dylib has no LC_CODE_SIGNATURE. Theos signing did not run."
+            echo "::error::The jailed dylib has no LC_CODE_SIGNATURE. Theos signing did not run for the arm64 slice."
             exit 1
           fi
           codesign --verify --verbose=2 "$DYLIB"
