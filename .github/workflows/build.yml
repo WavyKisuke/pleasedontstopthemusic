@@ -53,6 +53,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          echo "Checking the arm64-only LiveContainer payload"
           DYLIB="jailed/PleaseDontStopTheMusic.dylib"
           test -s "$DYLIB"
 
