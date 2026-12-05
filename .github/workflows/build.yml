@@ -58,7 +58,7 @@ jobs:
 
           echo "=== Architecture slices ==="
           lipo -info "$DYLIB"
-          lipo -verify_arch arm64 arm64e "$DYLIB"
+          lipo "$DYLIB" -verify_arch arm64 arm64e
 
           echo "=== Embedded code signature ==="
           if ! otool -l "$DYLIB" | grep -q "LC_CODE_SIGNATURE"; then
