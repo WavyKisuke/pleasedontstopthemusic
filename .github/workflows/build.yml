@@ -2,6 +2,8 @@ name: Build
 
 on:
   push:
+    branches:
+      - 'fix/livecontainer-dylib-signature'
     tags:
       - 'v*'
   workflow_dispatch:
@@ -47,14 +49,69 @@ jobs:
         env:
           MAKE: make
 
+      - name: Prepare LiveContainer dylib
+        shell: bash
+        run: |
+          set -euo pipefail
+          DYLIB="jailed/PleaseDontStopTheMusic.dylib"
+          test -s "$DYLIB"
+
+          echo "=== Architecture ==="
+          lipo -info "$DYLIB"
+          ARCHS="$(lipo -archs "$DYLIB")"
+          if [ "$ARCHS" != "arm64" ]; then
+            echo "::error::Expected arm64 only, got: $ARCHS"
+            exit 1
+          fi
+          lipo "$DYLIB" -verify_arch arm64
+
+          echo "=== LiveContainer Substrate linkage ==="
+          SUBSTRATE_ID="$(otool -L "$DYLIB" | awk '/CydiaSubstrate.framework\/CydiaSubstrate/ {print $1; exit}')"
+          if [ -z "$SUBSTRATE_ID" ]; then
+            echo "::error::Original Logos tweak was not linked against CydiaSubstrate"
+            otool -L "$DYLIB"
+            exit 1
+          fi
+          if [ "$SUBSTRATE_ID" != "@rpath/CydiaSubstrate.framework/CydiaSubstrate" ]; then
+            install_name_tool -change "$SUBSTRATE_ID" "@rpath/CydiaSubstrate.framework/CydiaSubstrate" "$DYLIB"
+          fi
+          if ! otool -L "$DYLIB" | grep -Fq "@rpath/CydiaSubstrate.framework/CydiaSubstrate"; then
+            echo "::error::CydiaSubstrate dependency is not using LiveContainer's @rpath"
+            otool -L "$DYLIB"
+            exit 1
+          fi
+
+          echo "=== Verify original Logos hook symbols ==="
+          if ! nm -u "$DYLIB" | grep -q 'MSHookMessageEx'; then
+            echo "::error::Expected Logos/Substrate hook symbol missing"
+            exit 1
+          fi
+
+          # LiveContainer's tweak manager must apply its own on-device signature.
+          # Remove only Theos/ldid's build signature so its signer does not mistake
+          # that non-device signature for a completed LiveContainer signature.
+          echo "=== Remove Theos build signature for LiveContainer re-signing ==="
+          ldid -r "$DYLIB"
+          if otool -l "$DYLIB" | grep -q "LC_CODE_SIGNATURE"; then
+            echo "::error::Theos code signature was not removed"
+            exit 1
+          fi
+
+          echo "=== Final dylib ==="
+          otool -L "$DYLIB"
+          file "$DYLIB"
+          shasum -a 256 "$DYLIB"
+
       - name: Collect artifacts
         run: |
           mkdir -p artifacts
-          cp rootless/packages/*.deb   artifacts/ 2>/dev/null || true
-          cp rootful/packages/*.deb    artifacts/ 2>/dev/null || true
-          cp roothide/packages/*.deb   artifacts/ 2>/dev/null || true
-          cp jailed/PleaseDontStopTheMusic.dylib artifacts/PleaseDontStopTheMusic_jailed.dylib 2>/dev/null || true
-          echo "=== artifacts ==="; ls -la artifacts/
+          cp rootless/packages/*.deb artifacts/ 2>/dev/null || true
+          cp rootful/packages/*.deb artifacts/ 2>/dev/null || true
+          cp roothide/packages/*.deb artifacts/ 2>/dev/null || true
+          cp jailed/PleaseDontStopTheMusic.dylib artifacts/PleaseDontStopTheMusic_LiveContainer.dylib
+          cp jailed/PleaseDontStopTheMusic.dylib artifacts/PleaseDontStopTheMusic_jailed.dylib
+          echo "=== artifacts ==="
+          ls -la artifacts/
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
