@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - jailed-substrate-free
+      - fix/all-app-audio-mixing
     paths:
       - "Tweak.x"
       - "jailed/Makefile"
